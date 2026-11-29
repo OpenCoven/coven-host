@@ -31,6 +31,8 @@ The candidate lets an owner keep demo and synchronize a second Castle with its o
 
 ## What can I pick up next?
 
+[PR #25](https://github.com/OpenCoven/coven-host/pull/25) includes the macOS owner-UUID fixture correction. The APFS checks passed through the source adapter and installed daemon, including refusal of an overly broad ACL and recovery through the prior connection. The PR owner can review the [qualification results](https://github.com/OpenCoven/coven-host/pull/25#issuecomment-7236431334) and decide whether to merge. Reproduce with `scripts/check-macos-token.sh`.
+
 Operators with two authorized physical machines can claim the SSH recovery walkthrough in #12. Record the machines and package digests on the issue before starting. BunsDev approved [storage-only uploads](uploaded-documents.md). The document records the conditions for reconsidering local processing. [Physical SSH acceptance](https://github.com/OpenCoven/coven-host/issues/12) · [Design decision](https://github.com/OpenCoven/coven-host/pull/33)
 
 | Issue and outcome | Owner or resource | Next action | Evidence required to close |
