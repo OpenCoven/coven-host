@@ -5,3 +5,4 @@ __pycache__/
 *.key
 
 /target/
+.DS_Store
