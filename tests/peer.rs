@@ -431,3 +431,117 @@ fn duplicate_registration_fails_before_creating_peer_storage() {
         assert!(!storage.exists());
     }
 }
+
+/// One raw upload on its own connection, so a test can send a path the
+/// client library refuses to build. Returns the status code.
+fn raw_put(base: &str, host: &str, route: &str, body: &[u8]) -> u16 {
+    use std::io::{Read, Write};
+    let address = base.strip_prefix("http://").unwrap();
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    write!(
+        stream,
+        "PUT {route} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {TOKEN}\r\nX-Host-ID: {host}\r\nIf-Match: \"0\"\r\nX-Content-SHA256: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        coven_host::digest(body),
+        body.len()
+    )
+    .unwrap();
+    stream.write_all(body).unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    response
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .unwrap_or_else(|| panic!("no status line in {response:?}"))
+}
+
+#[test]
+fn peer_refuses_identity_and_ward_files_and_stores_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = temp.path().canonicalize().unwrap().join("storage");
+    let server = Server::start(&storage);
+    let mut peer = server.peer();
+    assert!(peer.inventory().unwrap().is_empty());
+    let host = peer.identity.clone().unwrap();
+    for path in [
+        "files/soul.md",
+        "files/identity.md",
+        "files/ward.toml",
+        "files/familiar/identity.md",
+        "results/deep/ward.toml",
+    ] {
+        // The client library refuses before sending.
+        assert!(peer.upload(path, b"x", 0, None).is_err(), "{path}");
+        // A peer that skips the library is refused by the server.
+        assert_eq!(
+            raw_put(
+                &server.1,
+                &host,
+                &format!("/v1/castles/demo/files/{path}"),
+                b"x"
+            ),
+            400,
+            "{path}"
+        );
+    }
+    // The same request shape is accepted for an ordinary name, so the 400
+    // above is the name rule and not a malformed request.
+    assert_eq!(
+        raw_put(
+            &server.1,
+            &host,
+            "/v1/castles/demo/files/files/note.md",
+            b"x"
+        ),
+        200
+    );
+    let inventory = peer.inventory().unwrap();
+    assert_eq!(inventory.keys().collect::<Vec<_>>(), ["files/note.md"]);
+}
+
+/// A host that lists an identity or Ward file is refused as a whole. The
+/// client learns no path from that inventory, so it downloads nothing.
+#[test]
+fn inventory_listing_an_identity_or_ward_file_is_refused() {
+    use std::io::{Read, Write};
+    for path in ["files/soul.md", "files/a/identity.md", "results/ward.toml"] {
+        for deleted in [false, true] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let body = if deleted {
+                format!(
+                    r#"{{"host":"{}","files":[],"deleted":{{"{path}":2}}}}"#,
+                    "a".repeat(32)
+                )
+            } else {
+                format!(
+                    r#"{{"host":"{}","files":[{{"path":"{path}","revision":1,"sha256":"{}","size":1}}]}}"#,
+                    "a".repeat(32),
+                    "b".repeat(64)
+                )
+            };
+            let host = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                let _ = stream.read(&mut request).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            });
+            let mut peer = Peer::new(&base, TOKEN.into(), None).unwrap();
+            let error = peer.inventory().unwrap_err();
+            host.join().unwrap();
+            assert!(
+                format!("{error:#}").contains("unsupported Castle path"),
+                "{path} deleted={deleted}: {error:#}"
+            );
+            assert!(
+                peer.identity.is_none(),
+                "{path}: a refused host is not pinned"
+            );
+        }
+    }
+}
