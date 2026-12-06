@@ -23,6 +23,46 @@ fn only_canonical_public_castle_paths_are_accepted() {
     assert!(excluded("Credentials.json"));
 }
 
+/// A familiar's identity and Ward files are never Castle content, at any depth
+/// and in any ASCII case. Names that merely contain them stay usable.
+#[test]
+fn identity_and_ward_files_are_never_castle_paths() {
+    for name in [
+        "SOUL.md",
+        "soul.md",
+        "Soul.MD",
+        "IDENTITY.md",
+        "identity.md",
+        "Identity.Md",
+        "ward.toml",
+        "WARD.TOML",
+        "Ward.toml",
+    ] {
+        assert!(excluded(name), "{name}");
+    }
+    for path in [
+        "files/soul.md",
+        "files/identity.md",
+        "files/ward.toml",
+        "results/soul.md",
+        "files/familiar/deep/identity.md",
+        "results/a/b/ward.toml",
+    ] {
+        assert!(validate_path(path).is_err(), "{path}");
+    }
+    for name in [
+        "soul.md.txt",
+        "my-soul.md",
+        "identity.markdown",
+        "ward.toml.example",
+        "wardrobe.toml",
+        "soul",
+    ] {
+        assert!(!excluded(name), "{name}");
+        assert!(validate_path(&format!("files/{name}")).is_ok(), "{name}");
+    }
+}
+
 #[test]
 fn castle_ids_are_canonical_portable_directory_and_route_components() {
     use coven_host::CastleId;
