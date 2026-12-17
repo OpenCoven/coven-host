@@ -40,6 +40,66 @@ fn creates_once_updates_only_expected_bytes_and_scans_nested_files() {
     assert!(folder.recoveries().unwrap().is_empty());
 }
 
+/// Identity and Ward files in a Castle folder are neither uploaded nor
+/// written: the scan skips them at every depth and in every case, and the
+/// write and read primitives refuse their paths without touching the folder.
+#[test]
+fn identity_and_ward_files_are_skipped_by_scan_and_refused_by_writes() {
+    let (_tmp, castle, folder) = fixture();
+    folder.replace("files/kept.txt", b"kept", None).unwrap();
+    fs::create_dir_all(castle.join("files/familiar/notes")).unwrap();
+    for (path, bytes) in [
+        ("files/SOUL.md", &b"local soul"[..]),
+        ("files/familiar/IDENTITY.md", b"local identity"),
+        ("files/familiar/notes/ward.toml", b"local ward"),
+        ("results/Ward.TOML", b"local ward result"),
+    ] {
+        fs::write(castle.join(path), bytes).unwrap();
+    }
+    let scan = folder.scan().unwrap();
+    assert_eq!(
+        scan.files.keys().collect::<Vec<_>>(),
+        ["files/kept.txt"],
+        "identity and Ward files must not enter the inventory"
+    );
+    for path in [
+        "files/soul.md",
+        "files/identity.md",
+        "files/ward.toml",
+        "files/familiar/identity.md",
+        "files/familiar/notes/ward.toml",
+        "results/ward.toml",
+        "results/new/soul.md",
+    ] {
+        assert!(
+            folder.replace(path, b"from a peer", None).is_err(),
+            "{path}"
+        );
+        assert!(folder.read(path).is_err(), "{path}");
+    }
+    assert!(!castle.join("results/new").exists());
+    for name in ["soul.md", "identity.md", "ward.toml"] {
+        let written = castle.join("files").join(name);
+        if let Ok(bytes) = fs::read(&written) {
+            // A case-insensitive volume resolves the lowercase name to the
+            // owner's file; its bytes must be the owner's.
+            assert!(bytes.starts_with(b"local "), "{name}");
+        }
+    }
+    assert_eq!(
+        fs::read(castle.join("files/SOUL.md")).unwrap(),
+        b"local soul"
+    );
+    assert_eq!(
+        fs::read(castle.join("files/familiar/IDENTITY.md")).unwrap(),
+        b"local identity"
+    );
+    assert_eq!(
+        fs::read(castle.join("files/familiar/notes/ward.toml")).unwrap(),
+        b"local ward"
+    );
+}
+
 #[test]
 fn refuses_wrong_manifest_and_case_aliases() {
     let (_tmp, castle, folder) = fixture();

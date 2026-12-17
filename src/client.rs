@@ -357,14 +357,22 @@ impl Client {
         let db = self.db(false)?;
         let folder = self.folder(&self.root(&db)?);
         phase(&db, "syncing", "")?;
-        let (state, error) = match self.reconcile(&db, &folder) {
+        let result = self.reconcile(&db, &folder);
+        let protected = result
+            .as_ref()
+            .is_err_and(|e| e.is::<crate::ProtectedPath>());
+        let (state, error) = match result {
             Ok(errors) if errors.is_empty() => ("synced", String::new()),
             Ok(errors) => ("needs attention", errors.join("; ")),
             Err(e) if peer::is_offline(&e) => ("offline", format!("{e:#}")),
             Err(e) => ("needs attention", format!("{e:#}")),
         };
         phase(&db, state, &error)?;
-        Ok(json!({"phase":state,"error":error}))
+        let mut response = json!({"phase":state,"error":error});
+        if protected {
+            response["code"] = json!(crate::ProtectedPath::CODE);
+        }
+        Ok(response)
     }
 
     pub fn resolve(&self, path: &str, choice: &str, merged: Option<&Path>) -> Result<()> {

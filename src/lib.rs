@@ -15,6 +15,33 @@ pub fn digest(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
 }
 
+fn protected_name(name: &str) -> bool {
+    ["soul.md", "identity.md", "ward.toml"]
+        .iter()
+        .any(|protected| name.eq_ignore_ascii_case(protected))
+}
+
+/// Identity or policy content rejected by Castle path validation.
+/// Consumers can downcast the validation error to preserve the refusal code.
+#[derive(Debug)]
+pub struct ProtectedPath(String);
+
+impl ProtectedPath {
+    pub const CODE: &'static str = "host_protected_path";
+}
+
+impl fmt::Display for ProtectedPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unsupported Castle path: {:?}", self.0)
+    }
+}
+
+impl std::error::Error for ProtectedPath {}
+
+/// Names that are never Castle content, compared without ASCII case at every
+/// depth. A familiar's `SOUL.md` and `IDENTITY.md` and a Ward's `ward.toml`
+/// are identity and policy for the Coven daemon: a peer must not be able to
+/// write them, and they must not leave the machine through a Castle.
 pub fn excluded(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     [".", "~", "credentials", "secrets", "token", "id_"]
@@ -24,6 +51,7 @@ pub fn excluded(name: &str) -> bool {
             lower.as_str(),
             "node_modules" | "__pycache__" | "vendor" | "target" | "cache" | "caches"
         )
+        || protected_name(name)
         || [
             ".key", ".pem", ".p12", ".pfx", ".ppk", ".kdbx", ".tmp", ".temp", ".swp", ".part",
             ".bak", ".sqlite", ".db", "~",
@@ -100,6 +128,9 @@ pub fn validate_path(path: &str) -> Result<()> {
         "unsupported Castle path: {path:?}"
     );
     for part in &parts[1..] {
+        if protected_name(part) {
+            return Err(ProtectedPath(path.to_owned()).into());
+        }
         let stem = part.split('.').next().unwrap_or_default();
         ensure!(
             !part.is_empty()
