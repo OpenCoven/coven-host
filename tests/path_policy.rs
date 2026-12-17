@@ -128,3 +128,32 @@ fn local_file_quota_is_counted_per_castle_across_files_and_results() -> anyhow::
     assert_eq!(research.status()?["pendingPaths"], MAX_FILES);
     Ok(())
 }
+
+#[test]
+fn protected_components_are_typed_at_every_supported_depth() {
+    for namespace in ["files", "results"] {
+        for depth in 0..15 {
+            for name in [
+                "soul.md",
+                "SOUL.md",
+                "IdEnTiTy.Md",
+                "identity.md",
+                "ward.toml",
+                "Ward.TOML",
+            ] {
+                let path = format!("{namespace}/{}{name}", "d/".repeat(depth));
+                let error = validate_path(&path).unwrap_err();
+                assert!(error.is::<coven_host::ProtectedPath>(), "{path}");
+                if depth < 14 {
+                    let error = validate_path(&format!("{path}/note.md")).unwrap_err();
+                    assert!(error.is::<coven_host::ProtectedPath>(), "{path}");
+                }
+            }
+        }
+    }
+    assert!(
+        !validate_path("files/.private")
+            .unwrap_err()
+            .is::<coven_host::ProtectedPath>()
+    );
+}

@@ -504,7 +504,14 @@ fn peer_refuses_identity_and_ward_files_and_stores_nothing() {
 #[test]
 fn inventory_listing_an_identity_or_ward_file_is_refused() {
     use std::io::{Read, Write};
-    for path in ["files/soul.md", "files/a/identity.md", "results/ward.toml"] {
+    for path in [
+        "files/soul.md",
+        "files/a/identity.md",
+        "results/ward.toml",
+        "files/SOUL.md",
+        "files/a/IdEnTiTy.Md",
+        "results/WARD.TOML/note.md",
+    ] {
         for deleted in [false, true] {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let base = format!("http://{}", listener.local_addr().unwrap());
@@ -534,6 +541,7 @@ fn inventory_listing_an_identity_or_ward_file_is_refused() {
             let mut peer = Peer::new(&base, TOKEN.into(), None).unwrap();
             let error = peer.inventory().unwrap_err();
             host.join().unwrap();
+            assert!(error.is::<coven_host::ProtectedPath>(), "{path}: {error:#}");
             assert!(
                 format!("{error:#}").contains("unsupported Castle path"),
                 "{path} deleted={deleted}: {error:#}"
