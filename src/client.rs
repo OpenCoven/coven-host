@@ -29,6 +29,12 @@ struct Conflict {
     revision: i64,
 }
 
+// Existing client databases and status output use whole UTC seconds.
+// Dropping the fraction must never round the last contact into the future.
+fn contact_time(instant: jiff::Timestamp) -> String {
+    format!("{instant:.0}")
+}
+
 fn setting(db: &Connection, key: &str) -> Result<Option<String>> {
     Ok(db
         .query_row("SELECT value FROM settings WHERE key=?", [key], |row| {
@@ -278,11 +284,7 @@ impl Client {
                 .as_deref()
                 .context("peer returned no identity")?,
         )?;
-        set(
-            &tx,
-            "contact",
-            &chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        )?;
+        set(&tx, "contact", &contact_time(jiff::Timestamp::now()))?;
         tx.commit()?;
         Ok(items)
     }
@@ -669,4 +671,31 @@ fn check_history(
         verify(path, conflict.revision, sha)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contact_preserves_whole_utc_seconds_across_reopen() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        let state = dir.join("state");
+        let client = Client::new(&state);
+        client.initialize(&dir.join("root")).unwrap();
+
+        for (input, expected) in [
+            ("1969-12-31T23:59:59.999999999Z", "1969-12-31T23:59:59Z"),
+            ("2000-02-29T00:00:00Z", "2000-02-29T00:00:00Z"),
+            ("2026-12-31T18:59:59.999-05:00", "2026-12-31T23:59:59Z"),
+        ] {
+            let stamp = contact_time(input.parse().unwrap());
+            assert_eq!(stamp, expected);
+            let db = client.db(false).unwrap();
+            set(&db, "contact", &stamp).unwrap();
+            drop(db);
+            assert_eq!(Client::new(&state).status().unwrap()["contact"], expected);
+        }
+    }
 }
